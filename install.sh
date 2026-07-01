@@ -41,6 +41,17 @@ else
   WEB_TOKEN="$(head -c18 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 20)"
 fi
 
+# 独立日志命名空间 + 大小上限:两个服务的日志进 journal namespace "pfcopy",
+# 只对本程序限流/限容(不影响系统其它日志), 防止日志无限增长撑爆磁盘。
+echo "== 配置日志上限(journal namespace pfcopy, ≤200M / 保留14天)=="
+cat > /etc/systemd/journald@pfcopy.conf <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=200M
+SystemMaxFileSize=50M
+MaxRetentionSec=14day
+EOF
+
 echo "== 写 systemd 单元 =="
 write_unit() {  # $1=名字 $2=可执行文件 $3=额外Environment行
   cat > "/etc/systemd/system/$1.service" <<EOF
@@ -57,6 +68,7 @@ Restart=always
 RestartSec=3
 Environment=RUST_LOG=info
 $3
+LogNamespace=pfcopy
 User=$SVC_USER
 Group=$SVC_USER
 
@@ -67,6 +79,7 @@ EOF
 write_unit pf_copytrader     pf_copytrader     ""
 write_unit pf_copytrader_web pf_copytrader_web "Environment=PF_WEB_TOKEN=$WEB_TOKEN"
 systemctl daemon-reload
+systemctl restart systemd-journald@pfcopy 2>/dev/null || true
 systemctl enable --now pf_copytrader pf_copytrader_web
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"; [ -n "${IP:-}" ] || IP="<服务器IP>"
@@ -86,8 +99,8 @@ cat <<EOF
  目标地址:面板右侧「+ 添加」逐个配。
  填好后 → 设置里点「⟳ 重启 bot」生效。
 
- 常用命令:
-   journalctl -u pf_copytrader -f        # 看 bot 日志
-   systemctl restart pf_copytrader        # 重启 bot
+ 常用命令(日志在独立命名空间 pfcopy, ≤200M):
+   journalctl --namespace pfcopy -u pf_copytrader -f   # 看 bot 日志
+   systemctl restart pf_copytrader                      # 重启 bot
 ============================================================
 EOF
