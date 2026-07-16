@@ -21,6 +21,8 @@ esac
 echo "== 安装 pf_copytrader → $APP_DIR =="
 command -v curl >/dev/null || { apt-get update && apt-get install -y curl ca-certificates; }
 id "$SVC_USER" &>/dev/null || useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin "$SVC_USER"
+# 面板「日志」查看器需要读 journald(namespace 日志同样受 systemd-journal 组限制)。幂等。
+usermod -aG systemd-journal "$SVC_USER" 2>/dev/null || true
 mkdir -p "$APP_DIR"
 
 echo "== 下载最新 Release 二进制 + 校验 =="
